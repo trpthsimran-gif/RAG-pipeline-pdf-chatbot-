@@ -1,0 +1,10 @@
+# Never upload these
+.env
+.env.*
+ragenv/
+__pycache__/
+.pytest_cache/
+eval_progress.json
+eval_results.csv
+.git
+.gitignore

@@ -10,7 +10,7 @@ pinned: false
 
 #  Agentic RAG PDF Chatbot
 
-> **Upload any PDF → Ask anything → Get precise answers powered by LangGraph + OpenAI**
+> **Upload any PDF → Ask anything → Get precise answers powered by LangGraph + Gemini**
 
 An end-to-end **Retrieval-Augmented Generation (RAG)** pipeline with a **LangGraph agentic layer** that intelligently routes every question to the best handler — document search, calculator, summariser, or general knowledge.
 
@@ -28,7 +28,7 @@ An end-to-end **Retrieval-Augmented Generation (RAG)** pipeline with a **LangGra
 |  Confidence Score** | Shows  High /  Medium /  Low confidence for every answer |
 |  Streaming Mode** | Token-by-token streaming for fast, real-time answers |
 |  Source Highlighting** | Every answer shows exactly which PDF page the answer came from |
-|  OpenAI Fallback** | If the answer isn't in your PDF, uses GPT-4o-mini's own knowledge |
+|  General Knowledge Fallback** | Off by default. Set `allow_general_knowledge` to `True` to let Gemini answer when the PDF can't |
 |  Multi-doc Comparison** | Automatically detects comparison questions and answers across all loaded PDFs |
 
 ---
@@ -64,12 +64,35 @@ User Question
 
 ---
 
+##  Guardrails
+
+| Where | Guardrail | What it stops |
+|---|---|---|
+| Question | Length, prompt-injection patterns, AI safety check | Attacks and harmful requests |
+| Question | Masks card, Aadhaar, PAN, email and phone numbers | Private data typed in chat being sent to Gemini |
+| Retrieval | Minimum re-ranker score | Answering when no relevant page was found |
+| PDF text | Removes instruction-like sentences | Commands hidden inside a PDF |
+| Answer | Every claim checked against the retrieved pages; one retry, then blocked | Hallucinated answers |
+| Calculator | Python does the sum, no `eval()` | Wrong maths and unsafe code |
+
+##  Evaluation
+
+```bash
+python sample_policy.py        # creates two small made-up policy PDFs
+python evaluate.py --pdf sample_policy.pdf --attack-pdf sample_policy_attack.pdf --questions eval_questions.json
+pytest test_guardrails.py      # quick tests, no API key needed
+```
+
+Three systems answer the same questions: basic RAG, this agent without guardrails, and this agent with guardrails.
+
+---
+
 ##  Tech Stack
 
 | Layer | Technology |
 |---|---|
-| **LLM** | OpenAI GPT-4o-mini |
-| **Embeddings** | OpenAI text-embedding-3-small |
+| **LLM** | Google Gemini 3.1 Flash-Lite |
+| **Embeddings** | gemini-embedding-001 |
 | **Vector Store** | FAISS (Facebook AI Similarity Search) |
 | **Keyword Search** | BM25 (rank-bm25) |
 | **Re-ranker** | CrossEncoder — ms-marco-MiniLM-L-6-v2 |
@@ -102,17 +125,12 @@ source ragenv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4. Add your OpenAI API key
+### 4. Add your Gemini API key (free from aistudio.google.com)
 
-Open `app.py` and replace the key on this line:
-```python
-OPENAI_API_KEY = "sk-..."   #Key
-```
-
-Or use a `.env` file (recommended):
+Create a `.env` file (never put the key inside `app.py`):
 ```bash
 # .env
-OPENAI_API_KEY=sk-your-key-here
+GEMINI_API_KEY=your-key-here
 ```
 
 ### 5. Run the app
@@ -154,6 +172,15 @@ Compare coverage across all uploaded documents
 rag-pipeline-pdf-chatbot/
 │
 ├── app.py               # Complete pipeline + Gradio UI (single file)
+├── guardrails.py        # Safety checks
+├── evaluate.py          # Scores the system on a question set
+├── eval_questions.json  # Test questions with correct answers
+├── sample_policy.py     # Makes a made-up PDF for testing
+├── server.py            # Web page + API, used for hosting
+├── Dockerfile           # Recipe for hosting
+├── docs/                # PDFs that the API answers from
+├── copilot_openapi.json # Connects the API to Copilot Studio
+├── test_guardrails.py   # Unit tests
 ├── requirements.txt     # All dependencies
 ├── .env.example         # API key template
 ├── .gitignore           # Excludes API keys, venv, __pycache__
@@ -172,8 +199,8 @@ CONFIG = {
     "chunk_overlap"  : 300,     # overlap between chunks
     "top_k"          : 10,      # chunks retrieved before re-ranking
     "rerank_top_k"   : 5,       # chunks kept after re-ranking
-    "embedding_model": "text-embedding-3-small",
-    "llm_model"      : "gpt-4o-mini",
+    "embedding_model": "gemini-embedding-001",
+    "llm_model"      : "gemini-3.1-flash-lite",
     "reranker_model" : "cross-encoder/ms-marco-MiniLM-L-6-v2",
 }
 ```
@@ -184,11 +211,11 @@ CONFIG = {
 
 ```
 Traditional LLM:
-  Question → GPT → Answer (may hallucinate)
+  Question → LLM → Answer (may hallucinate)
 
 RAG Pipeline:
   Question → Search your PDF → Find relevant chunks
-           → Send chunks + question to GPT
+           → Send chunks + question to the LLM
            → Answer grounded in your actual document
 ```
 
@@ -202,25 +229,18 @@ This project adds on top:
 
 ---
 
-##  Estimated API Cost
+##  API Cost
 
-| Action | Cost |
-|---|---|
-| Embed a 50-page PDF | ~$0.002 |
-| Ask 100 questions | ~$0.05 |
-| Ask 1000 questions | ~$0.50 |
-
-**$5 credit lasts months** for personal/demo usage with `gpt-4o-mini`.
+Runs on the free tier of the Gemini API, which has request limits per minute and per day.
+Google may use free-tier content to improve its products, so do not upload private documents.
 
 ---
 
 ##  Roadmap / Future Improvements
 
 - [ ] Web search fallback (DuckDuckGo / Tavily)
-- [ ] RAGAS evaluation tab for answer quality scoring
 - [ ] Chat history persistence across sessions
 - [ ] Support for DOCX, TXT, and URL ingestion
-- [ ] Docker containerisation for easy deployment
 - [ ] Authentication for multi-user support
 
 ---

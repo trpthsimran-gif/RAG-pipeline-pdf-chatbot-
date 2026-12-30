@@ -1,7 +1,6 @@
 # ── Core LLM & Embeddings ─────────────────────────────────────────────────────
-openai>=1.30.0
 langchain>=0.2.0
-langchain-openai>=0.1.0
+langchain-google-genai>=4.0.0
 langchain-community>=0.2.0
 langchain-core>=0.2.0
 langchain-text-splitters>=0.2.0
@@ -21,12 +20,15 @@ rank-bm25>=0.2.2
 # ── PDF Loading ───────────────────────────────────────────────────────────────
 pypdf>=4.0.0
 
-# ── Tokenisation ─────────────────────────────────────────────────────────────
-tiktoken>=0.7.0
-
 # ── UI ────────────────────────────────────────────────────────────────────────
 pydantic<2.11
+huggingface_hub<1.0
 spaces
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
 python-dotenv>=1.0.0
+
+
+# ── Evaluation & tests (only needed on your own computer) ─────────────────────
+reportlab>=4.0.0
+pytest>=8.0.0
