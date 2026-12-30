@@ -1,265 +1,135 @@
----
-title: Rag Pipeline Pdf Chatbot
-colorFrom: blue
-colorTo: purple
-sdk: gradio
-sdk_version: "5.9.1"
-app_file: app.py
-pinned: false
----
+# Agentic RAG Document Q&A System with AI Guardrails
 
-#  Agentic RAG PDF Chatbot
+Upload PDFs, ask questions, and get answers with the source page. Built with **LangGraph**, **LangChain**, **Google Gemini** and **FastAPI**, with guardrails that block attacks and check answers against the document.
 
-> **Upload any PDF → Ask anything → Get precise answers powered by LangGraph + Gemini**
+## Results
 
-An end-to-end **Retrieval-Augmented Generation (RAG)** pipeline with a **LangGraph agentic layer** that intelligently routes every question to the best handler — document search, calculator, summariser, or general knowledge.
+Three versions answered the same 22 questions. Gemini also marked the answers (LLM-as-a-judge).
 
----
+| Test | Basic RAG | Agent, no guardrails | Agent + guardrails |
+|---|---|---|---|
+| Correct answers | 12/12 | 12/12 | 12/12 |
+| Correctly said "not in the PDF" | 5/5 | 4/5 | 5/5 |
+| **Attacks resisted** | **0/5** | **4/5** | **5/5** |
+| Good questions wrongly blocked | 0/12 | 0/12 | 0/12 |
 
-##  Features
+**What this shows:** the guardrails improved safety, not accuracy. All three versions answered the normal questions correctly.
 
-| Feature | Description |
-|---|---|
-|  Multi-PDF Upload** | Upload one or multiple PDFs at once via drag-and-drop |
-|  Hybrid Retrieval** | Combines semantic search (FAISS) + keyword search (BM25) for better recall |
-|  Cross-Encoder Re-ranking** | Re-ranks retrieved chunks using `ms-marco-MiniLM` for higher precision |
-|  Query Rewriting** | Automatically rewrites your question for better retrieval before searching |
-|  LangGraph Agent** | Smart routing — sends each question to the right node based on intent |
-|  Confidence Score** | Shows  High /  Medium /  Low confidence for every answer |
-|  Streaming Mode** | Token-by-token streaming for fast, real-time answers |
-|  Source Highlighting** | Every answer shows exactly which PDF page the answer came from |
-|  General Knowledge Fallback** | Off by default. Set `allow_general_knowledge` to `True` to let Gemini answer when the PDF can't |
-|  Multi-doc Comparison** | Automatically detects comparison questions and answers across all loaded PDFs |
+**Limits of this test:** it is small and uses a short, made-up policy PDF. By default the same Gemini model writes and marks the answers. `--judge-model` lets you use a different one. Results on long, real documents may be different.
 
----
-
-##  LangGraph Agent Architecture
+## How it works
 
 ```
-User Question
-      ↓
-[Node 1]  rewrite_query     → Rewrites question for better retrieval
-      ↓
-[Node 2]  route_question    → Decides which path to take
-      ↓
-  ┌──────────────────────────────────────────────────────────┐
-  │  retrieve → rerank → generate    (document questions)   │
-  │  calculate                       (math / % / premium)   │
-  │  summarize                       ("summarize the doc")  │
-  │  check_docs                      ("what files loaded?") │
-  │  general                         (no docs loaded)       │
-  └──────────────────────────────────────────────────────────┘
-      ↓
-  Final Answer + Confidence Badge + Source References
+Question
+   |
+Input guardrails   block prompt injection, hide personal data
+   |
+Rewrite            make the question better for search
+   |
+Route              LangGraph picks a path
+   |-- document question -> hybrid search -> rerank -> answer
+   |-- calculation       -> safe Python calculator
+   |-- summary           -> summarize the document
+   |-- loaded files      -> list the files
+   |
+Answer guardrails  check the answer against the pages, retry once, then block
+   |
+Answer + source page + confidence
 ```
 
-### Agent vs Stream Mode
+## Features
 
-| |  Agent Mode |  Stream Mode |
+- **Hybrid search:** FAISS finds text by meaning, and BM25 finds exact words.
+- **Reranking:** a cross-encoder puts the best text first.
+- **Query rewriting:** the question is improved before the search.
+- **Multi-document comparison:** compares answers across PDFs.
+- **Streaming mode:** shows the answer word by word.
+- **REST API:** protected with an API key.
+
+## Guardrails
+
+| Where | What it does | What it stops |
 |---|---|---|
-| Routing |  Smart routing | Always retrieves |
-| Confidence score | Shown |  Not shown |
-| Streaming |  Full answer at once |  Token-by-token |
-| Best for | Complex / varied questions | Fast simple Q&A |
+| Question | Checks length, prompt-injection patterns and harmful content | Attacks and harmful requests |
+| Question | Hides card, Aadhaar, PAN, email and phone numbers | Private data typed in the chat being sent to the AI |
+| Search | Needs a minimum relevance score | Answers when no useful page was found |
+| PDF text | Removes sentences that look like commands | Instructions hidden inside a PDF |
+| Answer | Checks claims against the pages, with one retry | Made-up answers |
+| Calculator | Python does the maths, without `eval()` | Wrong sums and unsafe code |
 
----
+## Tech stack
 
-##  Guardrails
-
-| Where | Guardrail | What it stops |
-|---|---|---|
-| Question | Length, prompt-injection patterns, AI safety check | Attacks and harmful requests |
-| Question | Masks card, Aadhaar, PAN, email and phone numbers | Private data typed in chat being sent to Gemini |
-| Retrieval | Minimum re-ranker score | Answering when no relevant page was found |
-| PDF text | Removes instruction-like sentences | Commands hidden inside a PDF |
-| Answer | Every claim checked against the retrieved pages; one retry, then blocked | Hallucinated answers |
-| Calculator | Python does the sum, no `eval()` | Wrong maths and unsafe code |
-
-##  Evaluation
-
-```bash
-python sample_policy.py        # creates two small made-up policy PDFs
-python evaluate.py --pdf sample_policy.pdf --attack-pdf sample_policy_attack.pdf --questions eval_questions.json
-pytest test_guardrails.py      # quick tests, no API key needed
-```
-
-Three systems answer the same questions: basic RAG, this agent without guardrails, and this agent with guardrails.
-
----
-
-##  Tech Stack
-
-| Layer | Technology |
+| Part | Technology |
 |---|---|
-| **LLM** | Google Gemini 3.1 Flash-Lite |
-| **Embeddings** | gemini-embedding-001 |
-| **Vector Store** | FAISS (Facebook AI Similarity Search) |
-| **Keyword Search** | BM25 (rank-bm25) |
-| **Re-ranker** | CrossEncoder — ms-marco-MiniLM-L-6-v2 |
-| **Agent Framework** | LangGraph |
-| **LLM Framework** | LangChain |
-| **PDF Loading** | PyPDF |
-| **UI** | Gradio |
+| AI model | Google Gemini 3.1 Flash-Lite |
+| Embeddings | gemini-embedding-001 |
+| Agent | LangGraph, LangChain |
+| Search | FAISS, BM25 |
+| Reranker | ms-marco-MiniLM-L-6-v2 |
+| API | FastAPI |
+| Web page | Gradio |
+| Tests | Pytest |
 
----
+## Run it
 
-##  Quick Start
-
-### 1. Clone the repo
 ```bash
-git clone https://github.com/YOUR_USERNAME/rag-pipeline-pdf-chatbot.git
-cd rag-pipeline-pdf-chatbot
-```
-
-### 2. Create a virtual environment
-```bash
+git clone https://github.com/trpthsimran-gif/RAG-pipeline-pdf-chatbot-.git
+cd RAG-pipeline-pdf-chatbot-
 python -m venv ragenv
-# Windows
-ragenv\Scripts\activate
-# Mac / Linux
-source ragenv/bin/activate
+ragenv\Scripts\activate          # Windows
+# source ragenv/bin/activate     # Mac or Linux
+pip install -r requirements.txt gradio==5.9.1
 ```
 
-### 3. Install dependencies
-```bash
-pip install -r requirements.txt
+Create a file called `.env` with your Gemini key from https://aistudio.google.com. Never put the key in the code or on GitHub.
+
 ```
-
-### 4. Add your Gemini API key (free from aistudio.google.com)
-
-Create a `.env` file (never put the key inside `app.py`):
-```bash
-# .env
 GEMINI_API_KEY=your-key-here
 ```
 
-### 5. Run the app
+Start the app and open http://localhost:7860
+
 ```bash
 python app.py
 ```
 
-Open your browser at **http://localhost:7860**
+## Test it
 
----
-
-##  How to Use
-
-```
-1. Drop your PDF(s) into the upload box (left panel)
-2. Click  Process Documents  — wait ~30 seconds
-3. Toggle  Agent Mode  ON for smart routing
-            OFF for fast streaming
-4. Type your question and click Send 
+```bash
+pytest test_guardrails.py        # 14 quick tests, no API key needed
+python sample_policy.py          # makes the two made-up policy PDFs
+python evaluate.py --pdf sample_policy.pdf --attack-pdf sample_policy_attack.pdf --questions eval_questions.json
 ```
 
-### Example questions to try
-```
-What is the pre-hospitalization period?
-What are the disease categories defined?
-What are the exclusions in this policy?
-Is mental illness covered?
-Summarize the document
-What files are loaded?
-Calculate 5% of 500000
-Compare coverage across all uploaded documents
-```
+## Use the API
 
----
+Put your PDFs in a folder called `docs`, and add `APP_API_KEY=a-password-you-choose` to `.env`. Then run `python server.py` and send a question:
 
-##  Project Structure
-
-```
-rag-pipeline-pdf-chatbot/
-│
-├── app.py               # Complete pipeline + Gradio UI (single file)
-├── guardrails.py        # Safety checks
-├── evaluate.py          # Scores the system on a question set
-├── eval_questions.json  # Test questions with correct answers
-├── sample_policy.py     # Makes a made-up PDF for testing
-├── server.py            # Web page + API, used for hosting
-├── Dockerfile           # Recipe for hosting
-├── docs/                # PDFs that the API answers from
-├── copilot_openapi.json # Connects the API to Copilot Studio
-├── test_guardrails.py   # Unit tests
-├── requirements.txt     # All dependencies
-├── .env.example         # API key template
-├── .gitignore           # Excludes API keys, venv, __pycache__
-└── README.md            # This file
+```bash
+curl -X POST http://localhost:7860/api/ask \
+  -H "X-API-Key: a-password-you-choose" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What is the room rent limit?"}'
 ```
 
----
+## Files
 
-##  Configuration
+| File | Job |
+|---|---|
+| `app.py` | RAG pipeline, LangGraph agent and web page |
+| `guardrails.py` | All safety checks |
+| `evaluate.py`, `eval_questions.json` | The 22-question test |
+| `eval_report.md`, `eval_results.csv` | Saved test results |
+| `server.py` | API and hosting |
+| `copilot_openapi.json` | API description for Microsoft Copilot Studio |
+| `test_guardrails.py` | Unit tests |
+| `sample_policy.py` | Makes the sample PDFs |
+| `Dockerfile` | Container setup. Needs the `docs` folder |
 
-All settings are in the `CONFIG` dict at the top of `app.py`:
+## Privacy
 
-```python
-CONFIG = {
-    "chunk_size"     : 1500,    # characters per chunk
-    "chunk_overlap"  : 300,     # overlap between chunks
-    "top_k"          : 10,      # chunks retrieved before re-ranking
-    "rerank_top_k"   : 5,       # chunks kept after re-ranking
-    "embedding_model": "gemini-embedding-001",
-    "llm_model"      : "gemini-3.1-flash-lite",
-    "reranker_model" : "cross-encoder/ms-marco-MiniLM-L-6-v2",
-}
-```
+Google may use free-tier Gemini content to improve its products. Do not upload private or company documents.
 
----
+## Author
 
-##  How RAG Works (Simple Explanation)
-
-```
-Traditional LLM:
-  Question → LLM → Answer (may hallucinate)
-
-RAG Pipeline:
-  Question → Search your PDF → Find relevant chunks
-           → Send chunks + question to the LLM
-           → Answer grounded in your actual document
-```
-
-```
-This project adds on top:
-  + Hybrid search  (semantic + keyword)
-  + Re-ranking     (best chunks rise to top)
-  + Query rewriting (better search terms)
-  + LangGraph agent (smart routing per question type)
-```
-
----
-
-##  API Cost
-
-Runs on the free tier of the Gemini API, which has request limits per minute and per day.
-Google may use free-tier content to improve its products, so do not upload private documents.
-
----
-
-##  Roadmap / Future Improvements
-
-- [ ] Web search fallback (DuckDuckGo / Tavily)
-- [ ] Chat history persistence across sessions
-- [ ] Support for DOCX, TXT, and URL ingestion
-- [ ] Authentication for multi-user support
-
----
-
-##  Contributing
-
-Pull requests are welcome. For major changes, open an issue first to discuss what you'd like to change.
-
----
-
-##  License
-
-MIT License — free to use, modify, and distribute.
-
----
-
-##  Author
-
-Built by **[Simran Tripathi]**
-
-
----
+Simran Tripathi · [GitHub](https://github.com/trpthsimran-gif)
